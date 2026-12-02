@@ -1,0 +1,7 @@
+Suppose two threads (Thread 1 and Thread 2) concurrently call put() with two keys (k1 and k2) that hash to the same bucket index i, where table[i] initially points to entry A:
+
+1. Thread 1 calls insert() and reads the current head of the bucket: table[i] (which is A). It allocates a new entry e1 for k1 and sets e1->next = A.
+2. Before Thread 1 updates table[i], Thread 2 also calls insert() for the same bucket i, reads the same initial head table[i] (which is still A), allocates entry e2 for k2, sets e2->next = A, and sets table[i] = e2.
+3. Thread 1 then executes table[i] = e1, overwriting table[i].
+
+Because e1->next points to A instead of e2, entry e2 (containing k2) is unlinked from the linked list and permanently lost.
