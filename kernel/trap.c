@@ -4,6 +4,10 @@
 #include "riscv.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "fcntl.h"
+#include "sleeplock.h"
+#include "fs.h"
+#include "file.h"
 #include "defs.h"
 
 struct spinlock tickslock;
@@ -67,7 +71,53 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
-  } else {
+  } 
+  else if( r_scause() == 13 || r_scause() == 15){
+    uint64 trap_addr = r_stval();
+    if(trap_addr >= MAXVA || trap_addr < 0){
+      p->killed = 1;
+      exit(-1);
+    }
+    struct vma * v = 0;
+    for(int i = 0; i < NVMA; i++){
+      if(p->vmas[i].valid && trap_addr < p->vmas[i].addr+ PGROUNDUP(p->vmas[i].length) && trap_addr >= p->vmas[i].addr){
+        v = &(p->vmas[i]);
+      }  
+    }
+    if(v == 0){
+      p->killed = 1;
+      exit(-1);
+    }
+    else{
+      if((r_scause() == 13 && !(v->prot & PROT_READ)) || (r_scause() == 15 && !(v->prot & PROT_WRITE))){
+        p->killed = 1;
+        exit(-1);
+      }
+      char * mem = kalloc();
+      if(mem == 0){
+        p->killed = 1;
+        exit(-1);
+      }
+      memset(mem,0,PGSIZE);
+
+      uint64 file_off = PGROUNDDOWN(trap_addr)- v->addr;
+      ilock(v->f->ip);
+      readi(v->f->ip,0,(uint64)mem,file_off,PGSIZE);
+      iunlock(v->f->ip);
+
+      int permission = PTE_U;
+      if(v->prot & PROT_READ) permission |= PTE_R;
+      if(v->prot & PROT_WRITE) permission |= PTE_W;
+
+      if(mappages(p->pagetable, PGROUNDDOWN(trap_addr), PGSIZE, (uint64)mem, permission) != 0){
+         kfree(mem);
+         p->killed = 1;
+         exit(-1);
+      }       
+    }
+  } 
+
+  else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
     p->killed = 1;

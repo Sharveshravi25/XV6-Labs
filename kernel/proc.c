@@ -134,6 +134,11 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  for(int i = 0; i < NVMA; i++) {
+    p->vmas[i].valid = 0;
+    p->vmas[i].f = 0;
+  }
+
   return p;
 }
 
@@ -157,6 +162,10 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  for(int i = 0; i < NVMA; i++) {
+    p->vmas[i].valid = 0;
+    p->vmas[i].f = 0;
+  }
 }
 
 // Create a user page table for a given process,
@@ -296,6 +305,13 @@ fork(void)
       np->ofile[i] = filedup(p->ofile[i]);
   np->cwd = idup(p->cwd);
 
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].valid){
+      np->vmas[i] = p->vmas[i];
+      filedup(np->vmas[i].f);
+    }
+  }
+
   safestrcpy(np->name, p->name, sizeof(p->name));
 
   pid = np->pid;
@@ -350,6 +366,16 @@ exit(int status)
       struct file *f = p->ofile[fd];
       fileclose(f);
       p->ofile[fd] = 0;
+    }
+  }
+
+  struct vma * v = 0;
+  for(int i = 0; i < NVMA; i++){
+    v =&(p->vmas[i]);
+    if(v->valid){
+      unmap(p, v, v->addr, PGROUNDUP(v->length));
+      fileclose(v->f);
+      v->valid = 0;
     }
   }
 
